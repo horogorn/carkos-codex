@@ -48,6 +48,7 @@ const fragSrc = `
   uniform float u_propState; // In Combat: combatPulse; In Camp: totem level; In Dungeon: opened/cleared flag
   uniform float u_timePhase;
   uniform float u_entZ;      // Plate depth. Alpha = front transmittance up to this z.
+  uniform vec3 u_torch;      // Hero torch. Back-projected from the plate hand, or the old world point.
 
   mat2 rot(float a) {
     float s = sin(a), c = cos(a);
@@ -375,7 +376,7 @@ const fragSrc = `
 
       vec3 envLight = vec3(0.0);
       if (u_env > 5.5) {
-        vec3 hDir = vec3(-0.62, -0.78, -1.55) - p;
+        vec3 hDir = u_torch - p;
         float hDist = length(hDir);
         envLight = vec3(1.0, 0.72, 0.36) * max(dot(n, hDir / hDist), 0.0) * (2.2 * flick / (1.0 + hDist * hDist * 0.65));
       } else if (u_env > 3.5) {
@@ -398,12 +399,27 @@ const fragSrc = `
       col = baseTone * (diff * atten + 0.08) * ao + envLight * ao + u_godCol * rim * (mat > 1.5 ? 1.1 : 0.36) * ao;
       if (mat > 2.5 && mat < 3.5) col += baseTone * 0.75;
 
-      // Stone only. Fire and relics may still clear the 0.97 hotspot gate.
-      // The open arena floor, no longer covered by a body SDF, was crossing it
-      // on a strike and drawing a band of █.
-      if (mat < 1.5) {
-        float stoneLum = dot(col, vec3(0.299, 0.587, 0.114));
-        if (stoneLum > 0.96) col *= 0.96 / stoneLum;
+      // Stone and water. Fire and relics may still clear the 0.97 hotspot gate.
+      // 0.90 stays under the gate after gamma (0.96 was close enough that a lit
+      // floor could still flatten into an @ band). Water is included because the
+      // hero torch, with no body SDF in front of it, was clipping the near fen.
+      if (mat < 1.5 || mat > 3.5) {
+        float floorLum = dot(col, vec3(0.299, 0.587, 0.114));
+        if (floorLum > 0.90) col *= 0.90 / floorLum;
+      }
+
+      // Camp hearth: the ray hits the flame shell, so a volume test never
+      // includes the surface. Keep █ on the axis of the flame (the core)
+      // and hold the shell under the gate.
+      if (u_env > 3.5 && u_env < 5.5 && mat > 2.5 && mat < 3.5) {
+        float fH = 0.35 + u_propType * 0.12;
+        vec3 coreC = vec3(0.15, -1.55 + fH, -0.85);
+        float axial = length(p.xz - coreC.xz);
+        float vertical = abs(p.y - coreC.y);
+        if (axial > 0.118 || vertical > 0.15) {
+          float fireLum = dot(col, vec3(0.299, 0.587, 0.114));
+          if (fireLum > 0.90) col *= 0.90 / fireLum;
+        }
       }
 
       col = mix(vec3(0.012), col, exp(-fogDensity * t * t));
@@ -471,7 +487,8 @@ function initWebGL() {
     propType: gl.getUniformLocation(prog, "u_propType"),
     propState: gl.getUniformLocation(prog, "u_propState"),
     timePhase: gl.getUniformLocation(prog, "u_timePhase"),
-    entZ: gl.getUniformLocation(prog, "u_entZ")
+    entZ: gl.getUniformLocation(prog, "u_entZ"),
+    torch: gl.getUniformLocation(prog, "u_torch")
   };
 
   programReady = true;
@@ -489,9 +506,10 @@ export function resizeWebGL(cols, rows) {
   glPixels = new Uint8Array(cols * rows * 4);
 }
 
-export function renderWebGLFrame(envCode, propType, propState, entZ = 0) {
+export function renderWebGLFrame(envCode, propType, propState, entZ = 0, torch = null) {
   if (!programReady || !gl || !U) return glPixels;
 
+  const torchWorld = torch || [-0.62, -0.78, -1.55];
   gl.uniform2f(U.res, currentCols, currentRows);
   gl.uniform1f(U.time, state.time);
   gl.uniform2f(U.mouse, state.pointerX * 2 - 1, -(state.pointerY * 2 - 1));
@@ -501,6 +519,7 @@ export function renderWebGLFrame(envCode, propType, propState, entZ = 0) {
   gl.uniform1f(U.propState, propState);
   gl.uniform1f(U.timePhase, state.timeIdx);
   gl.uniform1f(U.entZ, entZ);
+  gl.uniform3f(U.torch, torchWorld[0], torchWorld[1], torchWorld[2]);
 
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   gl.readPixels(0, 0, currentCols, currentRows, gl.RGBA, gl.UNSIGNED_BYTE, glPixels);
