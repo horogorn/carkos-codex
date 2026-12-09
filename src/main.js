@@ -40,6 +40,7 @@ import {
   blitWebGLTo2D,
   composite25DEntities,
   fenPlateFractions,
+  heroTorchWorld,
   referenceEntityZ,
   setHitFlashHold
 } from "./compositor25d.js";
@@ -235,7 +236,8 @@ function renderPixelsToAscii(pixels, srcW, srcH, flipY, dstCtx, cellW, cellH, tr
 
 function renderWebGL3D(envCode, propType, propState) {
   const entZ = referenceEntityZ(envCode, COLS, ROWS);
-  const pixels = renderWebGLFrame(envCode, propType, propState, entZ);
+  const torch = heroTorchWorld(COLS, ROWS);
+  const pixels = renderWebGLFrame(envCode, propType, propState, entZ, torch);
   blitWebGLTo2D(pixels, bCtx, COLS, ROWS);
   composite25DEntities(bCtx, COLS, ROWS, state.screen, state.time);
   renderPixelsToAscii(
@@ -706,7 +708,7 @@ function openQuicksilverFen() {
   setDialogue(
     `3D Biome // ${TIME_PHASES[state.timeIdx]}`,
     "The Quicksilver Fen",
-    "Silver mist drifts across sunken ruins. <em>Speak with the Fen-Warden (left) or confront The Mire-Leviathan rising from the ripples (right of the ruin pillar).</em>",
+    "Silver mist drifts across sunken ruins. <em>Speak with the Fen-Warden (left) or confront The Mire-Leviathan rising behind the ruin pillar.</em>",
     [
       { label: "Speak with The Fen-Warden", action: "fen-warden" },
       { label: "Confront The Mire-Leviathan", action: "fen-fight" },
