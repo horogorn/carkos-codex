@@ -209,14 +209,14 @@ export function buildDungeonFloor(dungeonId, depth, floorSeed) {
 }
 
 function entranceRoom(floor) {
-  return floor.rooms.find((r) => r.type === "entrance") || floor.rooms[0];
+  return floor.rooms.find((r) => r && r.type === "entrance") || floor.rooms.find((r) => r) || null;
 }
 
 // The descending spiral is the cleared floor-boss chamber. An uncleared boss
 // is still a fight, so a floor that was never left via those stairs falls back
 // to the entrance instead of dropping the player into that fight.
 function descendingStairRoom(floor) {
-  return floor.rooms.find((r) => r.type === "boss" && r.cleared) || null;
+  return floor.rooms.find((r) => r && r.type === "boss" && r.cleared) || null;
 }
 
 // arrival "from-above": stand on this floor's entrance stairs (descend / new delve).
@@ -261,8 +261,10 @@ export function moveToDungeonRoom(roomId) {
   dng.currentRoomId = roomId;
   room.visited = true;
   room.revealed = true;
+  if (!Array.isArray(room.connections)) room.connections = [];
   room.connections.forEach((cid) => {
-    if (!dng.rooms[cid].isSecret) dng.rooms[cid].revealed = true;
+    const next = dng.rooms[cid];
+    if (next && !next.isSecret) next.revealed = true;
   });
 
   state.stepCounter++;
@@ -291,6 +293,10 @@ export function getDungeonRenderParams() {
   if (!dng) return { envCode: 1.0, propType: 0.0, propState: 0.0 };
 
   const room = dng.rooms[dng.currentRoomId];
+  if (!room || typeof room.type !== "string") {
+    return { envCode: 1.0, propType: 0.0, propState: 0.0 };
+  }
+  const links = Array.isArray(room.connections) ? room.connections : [];
   if (room.type === "well") {
     return { envCode: 2.0, propType: 0.0, propState: room.cleared ? 1.0 : 0.0 };
   }
@@ -308,7 +314,7 @@ export function getDungeonRenderParams() {
 
   let pState = room.cleared ? 1.0 : 0.0;
   if (room.type === "painting") {
-    const sec = room.connections.map((cid) => dng.rooms[cid]).find((r) => r.isSecret);
+    const sec = links.map((cid) => dng.rooms[cid]).find((r) => r && r.isSecret);
     pState = sec && sec.revealed ? 1.0 : 0.0;
   }
   if (room.type === "boss" && room.cleared) {
@@ -325,9 +331,10 @@ export function getDungeonRenderParams() {
 export function revealSecretInCurrentRoom() {
   if (!state.dungeon) return false;
   const cur = state.dungeon.rooms[state.dungeon.currentRoomId];
+  if (!cur || !Array.isArray(cur.connections)) return false;
   const sec = cur.connections
     .map((cid) => state.dungeon.rooms[cid])
-    .find((r) => r.isSecret && !r.revealed);
+    .find((r) => r && r.isSecret && !r.revealed);
 
   if (sec) {
     sec.revealed = true;
@@ -345,7 +352,17 @@ export function renderDungeonRoom() {
   const dng = state.dungeon;
   if (!dng) return;
 
-  const room = dng.rooms[dng.currentRoomId];
+  let room = dng.rooms[dng.currentRoomId];
+  if (!room || !Array.isArray(room.connections)) {
+    const fallback = entranceRoom(dng);
+    if (!fallback || fallback === room || !Array.isArray(fallback.connections)) {
+      state.dungeon = null;
+      hooks.openWorldMap();
+      return;
+    }
+    dng.currentRoomId = fallback.id;
+    room = fallback;
+  }
   const darkWarning =
     state.torchTurns === 0
       ? " <strong style='color:#ff554d;'>[PITCH DARKNESS: -3 TO ROLLS!]</strong>"
@@ -353,7 +370,7 @@ export function renderDungeonRoom() {
   const tagPrefix = `${dng.baseName} • DEPTH ${dng.depth}`;
 
   const navChoices = room.connections
-    .filter((cid) => dng.rooms[cid].revealed)
+    .filter((cid) => dng.rooms[cid] && dng.rooms[cid].revealed)
     .map((cid) => {
       const target = dng.rooms[cid];
       const label = target.visited ? target.label : "Unexplored Doorway (?)";
@@ -404,7 +421,7 @@ export function renderDungeonRoom() {
       [{ label: "Disarm & Open Chest [INT Check DC 12]", action: "dng-chest" }, ...navChoices]
     );
   } else if (room.type === "painting") {
-    const secretDoor = room.connections.map((cid) => dng.rooms[cid]).find((r) => r.isSecret);
+    const secretDoor = room.connections.map((cid) => dng.rooms[cid]).find((r) => r && r.isSecret);
     const alreadyOpen = Boolean(secretDoor && secretDoor.revealed);
     hooks.setDialogue(
       `${tagPrefix} // Mural Chamber`,
@@ -498,11 +515,11 @@ export function drawDungeonMinimapHUD(ctx, canvasWidth) {
   ctx.strokeStyle = "#6e655c";
   ctx.lineWidth = 1.5;
   dng.rooms.forEach((r) => {
-    if (!r.revealed) return;
+    if (!r || !r.revealed || !Array.isArray(r.connections)) return;
     const p1 = iso(r.gx, r.gy);
     r.connections.forEach((cid) => {
       const tRoom = dng.rooms[cid];
-      if (!tRoom.revealed) return;
+      if (!tRoom || !tRoom.revealed) return;
       const p2 = iso(tRoom.gx, tRoom.gy);
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
@@ -512,7 +529,7 @@ export function drawDungeonMinimapHUD(ctx, canvasWidth) {
   });
 
   dng.rooms.forEach((r) => {
-    if (!r.revealed) return;
+    if (!r || !r.revealed) return;
     const p = iso(r.gx, r.gy);
     const isCur = dng.currentRoomId === r.id;
     ctx.fillStyle = isCur
@@ -547,6 +564,7 @@ export function getDungeonHotspots(canvasWidth, canvasHeight) {
 
   const cur = state.dungeon.rooms[state.dungeon.currentRoomId];
   const spots = [];
+  if (!cur || typeof cur.type !== "string") return spots;
 
   if (cur.type === "entrance") {
     spots.push({
@@ -593,9 +611,10 @@ export function getDungeonHotspots(canvasWidth, canvasHeight) {
   const tw = 16;
   const th = 8.5;
 
-  cur.connections.forEach((cid) => {
+  const links = Array.isArray(cur.connections) ? cur.connections : [];
+  links.forEach((cid) => {
     const tRoom = state.dungeon.rooms[cid];
-    if (!tRoom.revealed) return;
+    if (!tRoom || !tRoom.revealed) return;
     const nx = (cx + (tRoom.gx - tRoom.gy) * tw) / canvasWidth;
     const ny = (cy + (tRoom.gx + tRoom.gy) * th) / canvasHeight;
     spots.push({
@@ -671,8 +690,11 @@ export function handleDungeonAction(action) {
   if (action === "dng-painting") {
     const d20 = Math.floor(Math.random() * 20) + 1;
     hooks.launchPhysicalDice(d20, stats.int + darkMod, "Inspect", () => {
-      const cur = state.dungeon.rooms[state.dungeon.currentRoomId];
-      const sec = cur.connections.map((cid) => state.dungeon.rooms[cid]).find((r) => r.isSecret);
+      const cur = state.dungeon && state.dungeon.rooms[state.dungeon.currentRoomId];
+      const sec =
+        cur && Array.isArray(cur.connections)
+          ? cur.connections.map((cid) => state.dungeon.rooms[cid]).find((r) => r && r.isSecret)
+          : null;
       if (d20 + stats.int + darkMod >= 11 && sec) {
         sec.revealed = true;
         grantXP(35);

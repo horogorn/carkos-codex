@@ -1,6 +1,6 @@
 # THE CARKOS CODEX — Project Manual
 
-Last updated: 2026-12-07
+Last updated: 2026-12-09
 Project version: v9.2 Modular Build
 
 This manual describes the current codebase and the rules for changing it. It is part of the project and MUST be updated for every project edit, including code, HTML, CSS, assets, dependencies, commands, and documentation.
@@ -118,6 +118,8 @@ Core exports:
 Important state groups include character selection, progression, health/shield, clock, inventory, curses, Pantheon brand, camp upgrades, dungeon data, the visited-floor cache, encounter data, the live peddler map position, pointer position, and transient animation queues.
 
 The local-storage save key remains `carkos_codex_save_v9`. Save/load serialization explicitly lists fields. A newly persisted field requires updating `saveGame`, `loadGame`, and this manual. Missing fields on older saves must load without throwing.
+
+`hasSavedGame` is true only when the stored value parses as a non-array object. Empty storage, invalid JSON, `null`, and an array do not offer resume. `loadGame` replaces non-finite numbers, an unknown `godKey`, a partial camp, and bad inventory or curse entries with the same defaults a new game uses for that field. `shield` still loads as `0` when it is absent or not a positive finite number. A dungeon floor whose current room or room links are missing is repaired when a real room remains, and dropped when it does not. `scripts/check-save-load.mjs` covers an old save, a mid-delve save, an empty store, and corrupt payloads. Run `node scripts/check-save-load.mjs`.
 
 Persisted additions in v9.2:
 
@@ -331,7 +333,7 @@ Main navigation:
 
 The world map hotspots are defined from `MAP_LOCATIONS`, except the Masked Peddler, whose `x`/`y` come from `state.peddlerPos` so the hit target follows the lantern. Town hotspots are tavern, shrine, and smith. Camp hotspots are hearth, anvil, and totem. Fen hotspots are the Fen-Warden and Mire-Leviathan.
 
-Dungeon access is blocked by the map navigation guard while in a dungeon, encounter within a dungeon, or dungeon camp.
+Dungeon access is blocked by the map navigation guard while in a dungeon, encounter within a dungeon, or dungeon camp. `openWorldMap` also returns immediately while `state.diceRolling` is true, so the world-map button cannot discard an in-flight d20. If the dice queue is empty while that flag is still set, `updateAndDrawPhysicalDice` clears the flag. The settlement callback still runs when the dice are on screen.
 
 ## 8. Dungeon System
 
@@ -526,6 +528,13 @@ Before completing a change:
 Because the project has no build configuration in the current repository, syntax verification is the default minimum. Browser testing should be done through a local HTTP server.
 
 ## 16. Change Log
+
+### 2026-12-09 — Save load and dice input
+
+- `loadGame` keeps `carkos_codex_save_v9`. Older saves that omit `shield` or `dungeonFloors` still load. Non-finite stats, an unknown patron, a partial camp, and broken inventory entries fall back to new-game defaults for that field. A mid-delve floor is repaired when its current room or a room link is missing, and dropped when no room remains. Unreadable storage does not show Resume.
+- `grantXP` no longer loops forever when `nextXp` is `0` or not finite.
+- `openWorldMap` does not run during a dice roll. An empty dice queue clears `state.diceRolling` so choices cannot stay blocked.
+- Dungeon render, minimap, and room links skip a missing room instead of throwing.
 
 ### 2026-12-07 — Art-director fixes for the 2.5D compositor
 
