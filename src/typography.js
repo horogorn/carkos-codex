@@ -4,14 +4,14 @@
 // ============================================================================
 
 /** Self-hosted Cousine (fonts/, SIL OFL), then the old system stack. */
-export const FONT_STACK = '"Cousine", "Courier New", Courier, monospace';
+const FONT_STACK = '"Cousine", "Courier New", Courier, monospace';
 
 export function canvasFont(sizePx) {
   return `bold ${sizePx}px ${FONT_STACK}`;
 }
 
 /** Shipped ramp, including letters and a terminal block. Dev A/B only. */
-export const RAMP_LEGACY = " .·,:;░▒+itIYVXRBM#%@█";
+const RAMP_LEGACY = " .·,:;░▒+itIYVXRBM#%@█";
 
 /**
  * Default shade ramp. Ten glyphs, strictly increasing by mean alpha.
@@ -30,16 +30,16 @@ export const RAMP_LEGACY = " .·,:;░▒+itIYVXRBM#%@█";
  *   The cover mitre stroke is #fbf8f3 so its tips clear that gate; a lower
  *   gate also turned lamps, windows, and map markers into blocks.
  */
-export const RAMP_DENSITY = " .:;*+=#%@";
+const RAMP_DENSITY = " .:;*+=#%@";
 
 /** Alt punctuation ramp for the dev toggle. Not reordered. */
-export const RAMP_PUNCT = " .:~*=+#%@";
+const RAMP_PUNCT = " .:~*=+#%@";
 
 /**
  * Previous default. Kept so `?ramp=blocks` can still show the flat block tiers.
  * Mean alpha is not monotone here: @ 0.287, then ░ 0.143, then ▒ 0.262.
  */
-export const RAMP_BLOCKS = " .·:;+#%@░▒";
+const RAMP_BLOCKS = " .·:;+#%@░▒";
 
 export const RAMP_PRESETS = [
   { id: "legacy", label: "legacy", glyphs: RAMP_LEGACY, hotspot: false },
