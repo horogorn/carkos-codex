@@ -644,6 +644,8 @@ function closePackInspector() {
 }
 
 function openWorldMap() {
+  // Dropping the dice here used to leave diceRolling set, which blocks choices.
+  if (state.diceRolling) return;
   if (state.dungeon) return;
   state.screen = "map";
   state.viewArtId = null;

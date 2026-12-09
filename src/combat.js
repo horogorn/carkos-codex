@@ -52,6 +52,8 @@ export function launchPhysicalDice(finalRoll, mod, label, onLandCallback) {
 }
 
 export function updateAndDrawPhysicalDice(ctx, canvasWidth = ctx.canvas.width, canvasHeight = ctx.canvas.height) {
+  // A cleared queue can never settle, so the flag must not keep blocking input.
+  if (state.diceRolling && fallingDice.length === 0) state.diceRolling = false;
   for (let i = fallingDice.length - 1; i >= 0; i--) {
     const d = fallingDice[i];
     if (!d.settled) {
