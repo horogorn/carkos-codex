@@ -22,11 +22,62 @@ const FOG_CAP = 0.35;
 const FLASH_ALPHA = 0.55;
 const FLASH_FRAMES = 6;
 const FLASH_LUM_CAP = Math.min(0.9, HOTSPOT_LUM);
-const DETAIL_SCALE = 0.72;
-const FEET_LOCAL = 30;
-const BUST_IDS = new Set(["exile", "fenwarden", "frogknight"]);
+const STROKE_FLOOR_PX = 1.44;
+const BOSS_SCALE = 1.15;
+const CAMP_LUM_LIFT = 0.06;
+const RIM_ALPHA = 0.6;
 const TORCH_WORLD = [-0.62, -0.78, -1.55];
 const WARM = [255, 207, 112];
+const FLAME = [255, 207, 112];
+const FLAME_CORE = [255, 241, 196];
+
+// Ruin pillar the Leviathan rises behind. y = -1.55 is the fen waterline.
+const PILLAR_BOX = {
+  x: [-0.32, 0.32],
+  y: [-1.55, 0.9],
+  z: [-0.32, 0.32]
+};
+// Plate units above the Leviathan waterline that still read as water/ripples.
+const MIRE_RIPPLE_REACH = 14;
+
+// Desired body height in cells. The vertical frame stacks in depth, so its
+// role heights sit under every current plate and the stroke floor binds (0.72).
+const ROLE_H_LAND = { camp: 51, monster: 67, hero: 58, detail: 40 };
+const ROLE_H_VERT = { camp: 40, monster: 40, hero: 40, detail: 40 };
+
+/**
+ * One row per plate. Scale and placement read this table.
+ * w/h are alpha bounds at scale 1. feetY is the ground or water line
+ * (the Leviathan's planted point is the ripple line, not the ripple tips).
+ * minStroke is the thinnest stroke in plate units. bust feathers the cut.
+ * A full-length replacement is a one-line edit. Unknown ids fall back to
+ * alpha bounds measured once at scale 1.
+ */
+const PLATE_META = {
+  penitent:   { w: 61, h: 63, feetY: 29, minStroke: 2, bust: false },
+  fendiver:   { w: 51, h: 65, feetY: 29, minStroke: 2, bust: false },
+  flagellant: { w: 44, h: 66, feetY: 28, minStroke: 2, bust: false },
+  scavenger:  { w: 59, h: 68, feetY: 29, minStroke: 2, bust: false },
+  cantor:     { w: 39, h: 65, feetY: 27, minStroke: 2, bust: false },
+  rootwalker: { w: 53, h: 70, feetY: 27, minStroke: 2, bust: false },
+  exile:      { w: 85, h: 79, feetY: 37, minStroke: 2, bust: true },
+  mirevisage: { w: 94, h: 75, feetY: 28, minStroke: 2, bust: false },
+  marionette: { w: 64, h: 70, feetY: 37, minStroke: 2, bust: false },
+  fenwarden:  { w: 73, h: 60, feetY: 37, minStroke: 2, bust: true },
+  frogknight: { w: 84, h: 66, feetY: 37, minStroke: 2, bust: true }
+};
+
+// Off-hand, plate units, on the side that faces the enemy after the hero flip.
+const HAND_LOCAL = {
+  penitent: [-16, -5],
+  fendiver: [-14, -4],
+  flagellant: [-14, 2],
+  scavenger: [-20, -14],
+  cantor: [-12, -2],
+  rootwalker: [-15, -12]
+};
+
+const measuredMeta = new Map();
 
 let layerCanvas = null;
 let layerCtx = null;
@@ -170,12 +221,74 @@ function swayCells(envCode, time, cols, rows, col, row) {
   return { x: b.x - a.x, y: b.y - a.y };
 }
 
-function leviathanFraction(cols, rows) {
-  const vert = rows > cols;
-  if (vert) return { x: 0.5, y: 0.72, scale: DETAIL_SCALE };
-  const half = (95 * DETAIL_SCALE) / 2;
-  const x = Math.max(0.62, (cols - half - 1) / cols);
-  return { x, y: 0.48, scale: DETAIL_SCALE };
+function metaKey(plate) {
+  if (plate.id === "vessel" || plate.id === "hero") return state.clsKey || "penitent";
+  return plate.id;
+}
+
+function measureMeta(key, draw) {
+  const cached = measuredMeta.get(key);
+  if (cached) return cached;
+  const size = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const origin = size / 2;
+  ctx.translate(origin, origin);
+  draw(ctx);
+  const data = ctx.getImageData(0, 0, size, size).data;
+  let minX = size;
+  let minY = size;
+  let maxX = -1;
+  let maxY = -1;
+  let feetY = 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const a = data[(y * size + x) * 4 + 3];
+      if (a <= 16) continue;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+      if (a > 200) feetY = Math.max(feetY, y - origin);
+    }
+  }
+  const meta = {
+    w: maxX < 0 ? 64 : maxX - minX + 1,
+    h: maxY < 0 ? 64 : maxY - minY + 1,
+    feetY: maxY < 0 ? 30 : feetY,
+    minStroke: 2,
+    bust: false
+  };
+  measuredMeta.set(key, meta);
+  return meta;
+}
+
+function resolveMeta(plate) {
+  const key = metaKey(plate);
+  if (PLATE_META[key]) return PLATE_META[key];
+  return measureMeta(key, plate.draw);
+}
+
+function plateScale(meta, role, cols, rows, boss) {
+  const floor = STROKE_FLOOR_PX / meta.minStroke;
+  const table = rows > cols ? ROLE_H_VERT : ROLE_H_LAND;
+  const roleH = table[role] ?? 0;
+  let scale = Math.max(floor, roleH / Math.max(1, meta.h));
+  if (boss) scale *= BOSS_SCALE;
+  return scale;
+}
+
+/** Origin anchor → feet fractions. placePlate plants the feet and derives the origin. */
+function feetFromOrigin(originX, originY, meta, scale, cols, rows) {
+  return {
+    x: originX,
+    y: originY + (meta.feetY * scale) / rows,
+    hotX: originX,
+    hotY: originY,
+    scale
+  };
 }
 
 function buildPlates(screen, cols, rows) {
@@ -186,13 +299,19 @@ function buildPlates(screen, cols, rows) {
   const clsKey = state.clsKey || "penitent";
   const wpnTier = state.weaponTier || 0;
 
+  function pushPlate(plate) {
+    const meta = resolveMeta(plate);
+    const placed = feetFromOrigin(plate.x, plate.y, meta, plate.scale, cols, rows);
+    plates.push({ ...plate, ...placed, bust: meta.bust });
+  }
+
   if (screen === "camp") {
-    const place = vert
-      ? { x: 0.34, y: 0.64, scale: 0.58 }
-      : { x: 0.3, y: 0.63, scale: 0.78 };
-    plates.push({
+    const origin = vert ? { x: 0.3, y: 0.64 } : { x: 0.3, y: 0.63 };
+    const meta = PLATE_META[clsKey] || PLATE_META.penitent;
+    pushPlate({
       id: "vessel",
-      ...place,
+      ...origin,
+      scale: plateScale(meta, "camp", cols, rows, false),
       depth: 1,
       flipX: false,
       sway: true,
@@ -200,35 +319,36 @@ function buildPlates(screen, cols, rows) {
       light: { fx: 0.54, fy: 0.7, rgb: WARM },
       bust: false,
       hit: false,
+      campLift: true,
       draw(ctx) {
         drawVesselClassBody(ctx, clsKey, palette, state.time, wpnTier);
       }
     });
   } else if (screen === "encounter" && state.encounter) {
-    const mon = vert
-      ? { x: 0.64, y: 0.46, scale: 0.52 }
-      : { x: 0.66, y: 0.48, scale: 0.85 };
-    const hero = vert
-      ? { x: 0.26, y: 0.66, scale: 0.62 }
-      : { x: 0.24, y: 0.66, scale: 0.92 };
     const artId = state.encounter.artId;
-    plates.push({
+    const monMeta = PLATE_META[artId] || { w: 80, h: 75, feetY: 37, minStroke: 2, bust: false };
+    const heroMeta = PLATE_META[clsKey] || PLATE_META.penitent;
+    const mon = vert ? { x: 0.58, y: 0.4 } : { x: 0.66, y: 0.48 };
+    const hero = vert ? { x: 0.3, y: 0.76 } : { x: 0.24, y: 0.66 };
+    pushPlate({
       id: artId,
       ...mon,
+      scale: plateScale(monMeta, "monster", cols, rows, false),
       depth: 0.85,
       flipX: false,
       sway: true,
       envCode: 6,
       light: { pointer: true, rgb: WARM },
-      bust: BUST_IDS.has(artId),
+      bust: false,
       hit: true,
       draw(ctx) {
         drawMonsterPlate(ctx, artId, state.time, godRgb);
       }
     });
-    plates.push({
+    pushPlate({
       id: "hero",
       ...hero,
+      scale: plateScale(heroMeta, "hero", cols, rows, false),
       depth: 1.18,
       flipX: true,
       sway: true,
@@ -242,13 +362,14 @@ function buildPlates(screen, cols, rows) {
       }
     });
   } else if (screen === "wild") {
-    const lev = leviathanFraction(cols, rows);
-    const warden = vert
-      ? { x: 0.5, y: 0.28, scale: DETAIL_SCALE }
-      : { x: 0.24, y: 0.58, scale: DETAIL_SCALE };
-    plates.push({
+    const levMeta = PLATE_META.mirevisage;
+    const wardMeta = PLATE_META.fenwarden;
+    const lev = vert ? { x: 0.65, y: 0.7 } : { x: 0.66, y: 0.48 };
+    const warden = vert ? { x: 0.27, y: 0.84 } : { x: 0.24, y: 0.58 };
+    pushPlate({
       id: "mirevisage",
       ...lev,
+      scale: plateScale(levMeta, "detail", cols, rows, false),
       depth: 0.78,
       flipX: false,
       sway: true,
@@ -256,13 +377,15 @@ function buildPlates(screen, cols, rows) {
       light: { pointer: true, rgb: [palette.gr, palette.gg, palette.gb] },
       bust: false,
       hit: false,
+      occlude: "pillar",
       draw(ctx) {
         drawMonsterPlate(ctx, "mirevisage", state.time, godRgb);
       }
     });
-    plates.push({
+    pushPlate({
       id: "fenwarden",
       ...warden,
+      scale: plateScale(wardMeta, "detail", cols, rows, false),
       depth: 0.92,
       flipX: false,
       sway: true,
@@ -278,11 +401,12 @@ function buildPlates(screen, cols, rows) {
     const room = state.dungeon.rooms[state.dungeon.currentRoomId];
     if (room && !room.cleared) {
       if (room.type === "wandering") {
-        plates.push({
+        const meta = PLATE_META.frogknight;
+        pushPlate({
           id: "frogknight",
           x: 0.5,
           y: 0.56,
-          scale: DETAIL_SCALE,
+          scale: plateScale(meta, "detail", cols, rows, false),
           depth: 0.82,
           flipX: false,
           sway: true,
@@ -297,18 +421,18 @@ function buildPlates(screen, cols, rows) {
       } else if (room.type === "combat" || room.type === "boss") {
         const tier2 = state.dungeon.tier === 2;
         const artId = tier2 ? "marionette" : "exile";
-        const scale = room.type === "boss" ? (vert ? 0.78 : 0.84) : DETAIL_SCALE;
-        plates.push({
+        const meta = PLATE_META[artId];
+        pushPlate({
           id: artId,
           x: 0.5,
           y: 0.52,
-          scale,
+          scale: plateScale(meta, "detail", cols, rows, room.type === "boss"),
           depth: 0.8,
           flipX: false,
           sway: true,
           envCode: 1,
           light: { pointer: true, rgb: WARM },
-          bust: BUST_IDS.has(artId),
+          bust: meta.bust,
           hit: false,
           draw(ctx) {
             drawMonsterPlate(ctx, artId, state.time, godRgb);
@@ -326,7 +450,7 @@ function buildPlates(screen, cols, rows) {
 export function fenPlateFractions(cols, rows) {
   const plates = buildPlates("wild", cols, rows);
   const out = {};
-  for (const plate of plates) out[plate.id] = { x: plate.x, y: plate.y };
+  for (const plate of plates) out[plate.id] = { x: plate.hotX, y: plate.hotY };
   return out;
 }
 
@@ -338,17 +462,24 @@ function lightOf(plate, cols, rows) {
 }
 
 function placePlate(plate, cols, rows) {
+  const meta = resolveMeta(plate);
   const parallaxX = (state.pointerX - 0.5) * 2 * PARALLAX_AMPLITUDE * plate.depth;
   const parallaxY = (state.pointerY - 0.5) * 2 * PARALLAX_AMPLITUDE * plate.depth;
-  const anchorX = Math.round(plate.x * cols);
-  const anchorY = Math.round(plate.y * rows);
+  const feetAnchorX = Math.round(plate.x * cols);
+  const feetAnchorY = Math.round(plate.y * rows);
   let sway = { x: 0, y: 0 };
   if (plate.sway) {
-    sway = swayCells(plate.envCode, state.time, cols, rows, anchorX, anchorY + FEET_LOCAL * plate.scale);
+    sway = swayCells(plate.envCode, state.time, cols, rows, feetAnchorX, feetAnchorY);
   }
+  const feetX = feetAnchorX + Math.round(parallaxX) + Math.round(sway.x);
+  const feetY = feetAnchorY + Math.round(parallaxY) + Math.round(sway.y);
   return {
-    x: anchorX + Math.round(parallaxX) + Math.round(sway.x),
-    y: anchorY + Math.round(parallaxY) + Math.round(sway.y)
+    x: feetX,
+    y: feetY - meta.feetY * plate.scale,
+    feetX,
+    feetY,
+    scale: plate.scale,
+    meta
   };
 }
 
@@ -363,8 +494,7 @@ export function referenceEntityZ(envCode, cols, rows) {
   let farthest = -1e9;
   for (const plate of plates) {
     const at = placePlate(plate, cols, rows);
-    const feetRow = at.y + FEET_LOCAL * plate.scale;
-    const z = floorHitZ(pose, at.x, feetRow, cols, rows);
+    const z = floorHitZ(pose, at.feetX, at.feetY, cols, rows);
     if (z > farthest) farthest = z;
   }
   return Number.isFinite(farthest) ? farthest : 0;
@@ -428,16 +558,17 @@ function capChannels(r, g, b) {
   return [r * s, g * s, b * s];
 }
 
-function processPlatePixels(img, plate, pose, zRef, fogScale) {
+function processPlatePixels(img, plate, pose, zRef, fogScale, at) {
   const { width: w, height: h, data } = img;
   const bounds = alphaBounds(data, w, h);
   if (!bounds) return null;
 
   if (plate.bust) {
     const feather = Math.max(1, 10 * plate.scale);
-    const start = bounds.b - feather;
-    for (let y = Math.max(0, Math.floor(start)); y <= bounds.b; y++) {
-      const fade = Math.max(0, Math.min(1, (bounds.b - y) / feather));
+    const feetScreen = at.y + at.meta.feetY * plate.scale;
+    const start = feetScreen - feather;
+    for (let y = Math.max(0, Math.floor(start)); y < h; y++) {
+      const fade = Math.max(0, Math.min(1, (feetScreen - y) / feather));
       const keep = fade * fade * (3 - 2 * fade);
       for (let x = bounds.x; x <= bounds.r; x++) {
         const a = (y * w + x) * 4 + 3;
@@ -462,6 +593,16 @@ function processPlatePixels(img, plate, pose, zRef, fogScale) {
       const i = (y * w + x) * 4;
       const a = data[i + 3];
       if (a < 8) continue;
+      if (plate.campLift) {
+        const lum = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
+        const target = Math.min(0.94, lum + CAMP_LUM_LIFT);
+        if (lum > 1e-4 && target > lum) {
+          const lift = target / lum;
+          data[i] = Math.min(255, data[i] * lift);
+          data[i + 1] = Math.min(255, data[i + 1] * lift);
+          data[i + 2] = Math.min(255, data[i + 2] * lift);
+        }
+      }
       const tRef = Math.max(fogT[y * w + x] / 255, 1e-4);
       const transmit = Math.pow(tRef, power);
       let fogA = Math.min(FOG_CAP, (1 - transmit) * 0.6);
@@ -472,9 +613,11 @@ function processPlatePixels(img, plate, pose, zRef, fogScale) {
         data[i + 2] = data[i + 2] * (1 - fogA) + 3 * fogA;
       }
       if (flashA > 0) {
-        let r = data[i] * (1 - flashA) + 184 * flashA;
-        let g = data[i + 1] * (1 - flashA) + 50 * flashA;
-        let b = data[i + 2] * (1 - flashA) + 45 * flashA;
+        const plateLum = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
+        const mix = flashA * (0.4 + 0.6 * plateLum);
+        let r = data[i] * (1 - mix) + 184 * mix;
+        let g = data[i + 1] * (1 - mix) + 50 * mix;
+        let b = data[i + 2] * (1 - mix) + 45 * mix;
         [r, g, b] = capChannels(r, g, b);
         data[i] = r;
         data[i + 1] = g;
@@ -549,19 +692,17 @@ function stampRim(layerImg, plateImg, bounds, sx, sy, rgb) {
   const h = layerImg.height;
   const src = plateImg.data;
   const dst = layerImg.data;
-  const y0 = Math.max(0, bounds.y - 1);
-  const y1 = Math.min(h - 1, bounds.b + 1);
-  const x0 = Math.max(0, bounds.x - 1);
-  const x1 = Math.min(w - 1, bounds.r + 1);
-  for (let y = y0; y <= y1; y++) {
-    for (let x = x0; x <= x1; x++) {
-      const ox = x - sx;
-      const oy = y - sy;
-      if (ox < 0 || oy < 0 || ox >= w || oy >= h) continue;
-      const aShift = src[(oy * w + ox) * 4 + 3];
+  const rimA = Math.round(255 * RIM_ALPHA);
+  for (let y = bounds.y; y <= bounds.b; y++) {
+    for (let x = bounds.x; x <= bounds.r; x++) {
       const aHere = src[(y * w + x) * 4 + 3];
-      if (aShift > 24 && aHere < 16) {
-        sourceOverPixel(dst, (y * w + x) * 4, rgb[0], rgb[1], rgb[2], Math.min(255, aShift));
+      if (aHere <= 24) continue;
+      const tx = x + sx;
+      const ty = y + sy;
+      let aToward = 0;
+      if (tx >= 0 && ty >= 0 && tx < w && ty < h) aToward = src[(ty * w + tx) * 4 + 3];
+      if (aToward < 16) {
+        sourceOverPixel(dst, (y * w + x) * 4, rgb[0], rgb[1], rgb[2], rimA);
       }
     }
   }
@@ -619,39 +760,97 @@ function applyGlyphHold(img, key) {
   }
 }
 
-function drawTorch(ctx, cols, rows) {
+function handCell(plate, at, flicker) {
+  const local = HAND_LOCAL[metaKey(plate)] || HAND_LOCAL.penitent;
+  const signed = plate.flipX ? -at.scale : at.scale;
+  const flick = flicker ? Math.sin(state.time * 14) * 0.8 : 0;
+  return {
+    x: Math.round(at.x + local[0] * signed),
+    y: Math.round(at.y + local[1] * at.scale + flick)
+  };
+}
+
+function backProjectZ(pose, col, row, cols, rows, z) {
+  const rd = rayThrough(pose, col, row, cols, rows);
+  if (Math.abs(rd[2]) < 1e-4) return null;
+  const dist = (z - pose.ro[2]) / rd[2];
+  if (dist <= 0) return null;
+  return [pose.ro[0] + rd[0] * dist, pose.ro[1] + rd[1] * dist, z];
+}
+
+/** Arena torch light. Stays on the old world point when the hand is within 3 cells. */
+export function heroTorchWorld(cols, rows) {
+  if (state.screen !== "encounter" || !state.encounter) return TORCH_WORLD.slice();
+  const plates = buildPlates("encounter", cols, rows);
+  const hero = plates.find((plate) => plate.torch);
+  if (!hero) return TORCH_WORLD.slice();
+  const at = placePlate(hero, cols, rows);
+  const hand = handCell(hero, at, false);
   const pose = cameraPose(6, state.time);
-  const flickerWorld = Math.sin(state.time * 14) * 0.02;
-  const projected = projectWorld(
-    pose,
-    [TORCH_WORLD[0], TORCH_WORLD[1] + flickerWorld, TORCH_WORLD[2]],
-    cols,
-    rows
-  );
-  const x = Math.round(projected ? projected.x : cols * 0.35);
-  const y = Math.round(projected ? projected.y : rows * 0.77);
+  const fixed = projectWorld(pose, TORCH_WORLD, cols, rows);
+  if (fixed && Math.hypot(fixed.x - hand.x, fixed.y - hand.y) < 3) return TORCH_WORLD.slice();
+  const z = floorHitZ(pose, at.feetX, at.feetY, cols, rows);
+  return backProjectZ(pose, hand.x, hand.y, cols, rows, z) || TORCH_WORLD.slice();
+}
+
+function cutPillar(img, pose, at, cols, rows) {
+  let x0 = 1e9;
+  let x1 = -1e9;
+  let y0 = 1e9;
+  let y1 = -1e9;
+  for (const x of PILLAR_BOX.x) {
+    for (const y of PILLAR_BOX.y) {
+      for (const z of PILLAR_BOX.z) {
+        const q = projectWorld(pose, [x, y, z], cols, rows);
+        if (!q) continue;
+        x0 = Math.min(x0, q.x);
+        x1 = Math.max(x1, q.x);
+        y0 = Math.min(y0, q.y);
+        y1 = Math.max(y1, q.y);
+      }
+    }
+  }
+  if (x1 < x0) return null;
+  const feetZ = floorHitZ(pose, at.feetX, at.feetY, cols, rows);
+  const waterCut = at.meta.feetY - MIRE_RIPPLE_REACH;
+  const { width: w, height: h, data } = img;
+  const yStart = Math.max(0, Math.floor(y0));
+  const yEnd = Math.min(h - 1, Math.ceil(y1));
+  const xStart = Math.max(0, Math.round(x0));
+  const xEnd = Math.min(w - 1, Math.round(x1));
+  for (let y = yStart; y <= yEnd; y++) {
+    const localY = (y + 0.5 - at.y) / at.scale;
+    if (localY < waterCut) continue;
+    for (let x = xStart; x <= xEnd; x++) data[(y * w + x) * 4 + 3] = 0;
+  }
+  return { x0, x1, y0, y1, feetZ, waterCut, behind: feetZ > -0.32 };
+}
+
+function drawTorch(ctx, plate, at) {
+  const hand = handCell(plate, at, true);
+  const x = hand.x;
+  const y = hand.y;
   ctx.save();
   ctx.globalCompositeOperation = "source-over";
-  const glow = ctx.createRadialGradient(x, y, 0.4, x, y, 5.5);
-  glow.addColorStop(0, "rgba(255, 207, 112, 0.95)");
-  glow.addColorStop(0.5, "rgba(210, 110, 40, 0.28)");
-  glow.addColorStop(1, "rgba(210, 110, 40, 0)");
+  const glow = ctx.createRadialGradient(x, y - 0.4, 0.2, x, y - 0.4, 2.8);
+  glow.addColorStop(0, "rgba(255, 207, 112, 0.55)");
+  glow.addColorStop(1, "rgba(255, 207, 112, 0)");
   ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+  ctx.arc(x, y - 0.4, 2.8, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = "#ffcf70";
+  ctx.fillStyle = `rgb(${FLAME[0]}, ${FLAME[1]}, ${FLAME[2]})`;
   ctx.beginPath();
-  ctx.ellipse(x, y, 1.5, 3.1, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y - 0.6, 1, 1.75, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = "#fff1c4";
+  ctx.fillStyle = `rgb(${FLAME_CORE[0]}, ${FLAME_CORE[1]}, ${FLAME_CORE[2]})`;
   ctx.beginPath();
-  ctx.ellipse(x, y + 0.6, 0.7, 1.4, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y - 0.4, 0.5, 1, 0, 0, Math.PI * 2);
   ctx.fill();
   for (let i = 0; i < 12; i++) {
     const life = (state.time * 0.35 + i * 0.083) % 1;
-    const sx = Math.round(x + Math.sin(i * 2.399 + state.time * 1.7) * (1.1 + life * 3.2));
-    const sy = Math.round(y - 2 - life * 10);
+    const sx = Math.round(x + Math.sin(i * 2.399 + state.time * 1.7) * (0.6 + life * 2.4));
+    const sy = Math.round(y - 2 - life * 6);
     const a = (1 - life) * 0.75;
     ctx.fillStyle = `rgba(255, ${176 + (i % 3) * 18}, 96, ${a.toFixed(3)})`;
     ctx.fillRect(sx, sy, 1, 1);
@@ -675,7 +874,10 @@ export function composite25DEntities(ctx, w, h, screen, t) {
   const pose = cameraPose(envCode, t);
   const zRef = referenceEntityZ(envCode, w, h);
   const fogScale = screen === "encounter" ? 1 + 0.5 * state.combatPulse : 1;
-  let torch = false;
+  let torchPlate = null;
+  let torchAt = null;
+  const shot = typeof location !== "undefined" && new URLSearchParams(location.search).has("shot");
+  const shotPlates = [];
 
   for (const plate of plates) {
     const at = placePlate(plate, w, h);
@@ -691,12 +893,29 @@ export function composite25DEntities(ctx, w, h, screen, t) {
     plateCtx.restore();
 
     const img = plateCtx.getImageData(0, 0, w, h);
-    const processed = processPlatePixels(img, plate, pose, zRef, fogScale);
+    let pillar = null;
+    if (plate.occlude === "pillar") pillar = cutPillar(img, pose, at, w, h);
+    const processed = processPlatePixels(img, plate, pose, zRef, fogScale, at);
     if (!processed) continue;
     plateCtx.putImageData(img, 0, 0);
+    if (shot) {
+      shotPlates.push({
+        id: plate.id,
+        scale: plate.scale,
+        stroke: at.meta.minStroke * plate.scale,
+        feetX: at.feetX,
+        feetY: at.feetY,
+        hotX: plate.hotX,
+        hotY: plate.hotY,
+        bust: plate.bust,
+        pillar
+      });
+    }
 
-    if (plate.bust) drawGrounding(layerCtx, processed.bounds, light);
-    else {
+    const feetOnScreen = at.feetY < h - 1;
+    if (plate.bust) {
+      if (feetOnScreen) drawGrounding(layerCtx, processed.bounds, light);
+    } else {
       const feetX = processed.bounds.x + processed.bounds.w * 0.5;
       const feetY = processed.bounds.b;
       const plateW = processed.bounds.w;
@@ -720,7 +939,10 @@ export function composite25DEntities(ctx, w, h, screen, t) {
     if (sx === 0 && sy === 0) sx = ldx >= 0 ? 1 : -1;
     stampRim(layerImg, img, processed.bounds, sx, sy, light.rgb);
     layerCtx.putImageData(layerImg, 0, 0);
-    if (plate.torch) torch = true;
+    if (plate.torch) {
+      torchPlate = plate;
+      torchAt = at;
+    }
   }
 
   const room = state.dungeon && state.dungeon.rooms[state.dungeon.currentRoomId];
@@ -729,7 +951,11 @@ export function composite25DEntities(ctx, w, h, screen, t) {
   applyGlyphHold(held, holdKey);
   layerCtx.putImageData(held, 0, 0);
 
-  if (torch) drawTorch(layerCtx, w, h);
+  if (torchPlate && torchAt) drawTorch(layerCtx, torchPlate, torchAt);
+  if (shot && typeof window !== "undefined") {
+    window.__carkosPlates = shotPlates;
+    window.__carkosTorch = torchPlate && torchAt ? handCell(torchPlate, torchAt, true) : null;
+  }
 
   ctx.save();
   ctx.globalCompositeOperation = "source-over";
