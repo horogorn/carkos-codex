@@ -98,8 +98,8 @@ Core exports:
 - `spawnFloatText`
 - inventory helpers: `addItem`, `removeItem`, `getItemQty`
 - clock/stat/progression helpers: `advanceTime`, `getComputedStats`, `grantXP`
-- persistence: `saveGame`, `hasSavedGame`, `loadGame`, `clearSave`
-- deterministic PRNG: `mulberry32`
+- persistence: `saveGame`, `hasSavedGame`, `loadGame`
+- `mulberry32` is module-private. `generateFaceParams` is the exported face generator.
 - world-map peddler position: `syncPeddlerPosition`, `mapLocationPosition`
 - dungeon floor-cache key: `dungeonFloorKey`
 
@@ -156,7 +156,7 @@ On `density`, `punct`, and `blocks`, a non-edge cell draws `█` only when sourc
 
 ### `src/typography.js`
 
-Leaf module. Exports `FONT_STACK`, `canvasFont`, the four ramp presets (`legacy`, `density`, `punct`, `blocks`), `DEFAULT_RAMP_ID`, `HOTSPOT_LUM` (`0.97`), and `RAMP_SEPARATION` (`0.2`, two steps of the 10-glyph ramps). It does not import.
+Leaf module. Exports `canvasFont`, `RAMP_PRESETS` (`legacy`, `density`, `punct`, `blocks`), `DEFAULT_RAMP_ID`, `HOTSPOT_LUM` (`0.97`), and `RAMP_SEPARATION` (`0.2`, two steps of the 10-glyph ramps). `FONT_STACK` and the four ramp strings are private to this file. It does not import.
 
 ### `src/shaders.js`
 
@@ -533,6 +533,12 @@ Because the project has no build configuration in the current repository, syntax
 - The fen ruin pillar occludes the Mire-Leviathan's lower body at the waterline in both orientations. Anchors are `(0.66, 0.48)` landscape and `(0.65, 0.70)` in 9:16. The 9:16 Fen-Warden is the foreground bust at `(0.27, 0.84)`, with the feathered cut below the frame. The fen sentence now says the Leviathan rises behind the ruin pillar. The camp sentence still says the figure sits. No seated camp plate was drawn.
 - The hero torch is placed from a per-class hand point on the plate. The rim sits inside the silhouette at alpha `0.6`. Stone and water are capped at luminance `0.90`. The camp hearth hotspot is the flame core. The hit flash keeps plate darks. Camp vessels are lifted `+0.06` luminance.
 - `PLATE_META` replaces the fixed feet row, the bust id set, and the hard-coded Leviathan width. Scale is `max(1.44 / minStroke, roleHeight / h)`, boss `× 1.15`. Save key `carkos_codex_save_v9` is unchanged. `style.css`, `index.html`, `src/typography.js`, `src/assets/*`, `src/state.js`, `src/dungeon.js`, `src/combat.js`, and `src/lore.js` were not edited.
+
+### 2026-12-09 — Unused exports and shared plate helpers
+
+- Removed `clearSave`. Nothing called it. `mulberry32` stays in `src/state.js` and is no longer exported.
+- `FONT_STACK` and the four ramp strings stay in `src/typography.js` and are no longer exported. Callers use `canvasFont` and `RAMP_PRESETS`.
+- `fillBlack` and `patronChannels` in `src/art2d.js` are the shared black fill and the `Math.floor(v * 255)` patron channels. The formulas are unchanged.
 
 ### 2026-11-26 — 2.5D compositor
 

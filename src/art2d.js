@@ -11,6 +11,15 @@ import { drawMonsterPlate } from "./assets/monsters.js";
 import { drawItemPlate } from "./assets/items.js";
 import { drawVesselClassBody } from "./assets/vessels.js";
 
+function fillBlack(ctx, w, h) {
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, w, h);
+}
+
+function patronChannels(god) {
+  return god.rgb.map((v) => Math.floor(v * 255));
+}
+
 // ============================================================================
 // 1. Full-Detail Close-Up Woodcut Plates (NPCs, Monsters, Relics & Supplies)
 // ============================================================================
@@ -20,10 +29,9 @@ export function drawDetailedArtwork(ctx, w, h, artId, t) {
   const cy = h * 0.52;
   const sc = Math.min(w / 100, h / 78);
   const breathe = Math.sin(t * 1.6) * 1.3;
-  const [gr, gg, gb] = PANTHEON[state.godKey].rgb.map((v) => Math.floor(v * 255));
+  const [gr, gg, gb] = patronChannels(PANTHEON[state.godKey]);
 
-  ctx.fillStyle = "#000000";
-  ctx.fillRect(0, 0, w, h);
+  fillBlack(ctx, w, h);
 
   // Cursor-reactive chiaroscuro halo
   const bgGrad = ctx.createRadialGradient(state.pointerX * w, state.pointerY * h, 4, cx, cy, w * 0.56);
@@ -47,8 +55,7 @@ export function drawDetailedArtwork(ctx, w, h, artId, t) {
 }
 
 export function drawWorldMap(ctx, w, h, t) {
-  ctx.fillStyle = "#000000";
-  ctx.fillRect(0, 0, w, h);
+  fillBlack(ctx, w, h);
 
   const bg = ctx.createRadialGradient(w * 0.5, h * 0.5, 10, w * 0.5, h * 0.5, w * 0.62);
   bg.addColorStop(0, "rgb(52, 46, 40)");
@@ -153,10 +160,9 @@ export function drawExpressivePortrait(ctx, w, h, t) {
   const sc = Math.min(w / 56, h / 62);
   const p = state.faceParams;
   const curses = state.curses;
-  const [gr, gg, gb] = PANTHEON[state.godKey].rgb.map((v) => Math.floor(v * 255));
+  const [gr, gg, gb] = patronChannels(PANTHEON[state.godKey]);
 
-  ctx.fillStyle = "#000000";
-  ctx.fillRect(0, 0, w, h);
+  fillBlack(ctx, w, h);
 
   const bgGrad = ctx.createRadialGradient(cx - 8 * sc, cy - 6 * sc, 2, cx, cy, w * 0.58);
   bgGrad.addColorStop(0, curses.has("brand") ? "rgb(145, 25, 25)" : `rgba(${gr}, ${gg}, ${gb}, 0.42)`);
@@ -406,8 +412,7 @@ export function drawCoverArt(ctx, w, h, t) {
   const cx = w * 0.5;
   const cy = h * 0.48;
 
-  ctx.fillStyle = "#000000";
-  ctx.fillRect(0, 0, w, h);
+  fillBlack(ctx, w, h);
 
   const grad = ctx.createRadialGradient(cx, cy - 6, 4, cx, cy, w * 0.45);
   grad.addColorStop(0, "rgb(185, 50, 45)");
@@ -479,7 +484,7 @@ function rgbCss(channels) {
  */
 export function vesselPalette(godKey) {
   const god = PANTHEON[godKey] || PANTHEON.veneratus;
-  const [gr, gg, gb] = god.rgb.map((v) => Math.floor(v * 255));
+  const [gr, gg, gb] = patronChannels(god);
   const halo = compositedGlowLum(gr, gg, gb, 0.30);
   const clothFloor = halo + RAMP_SEPARATION;
   const clothDarkRgb = liftToLum(

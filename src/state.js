@@ -16,7 +16,7 @@ export function dungeonFloorKey(dungeonId, depth) {
 const peddlerCatalog = MAP_LOCATIONS.find((loc) => loc.id === "peddler");
 
 // Deterministic PRNG (Mulberry32) for reproducible procedural faces
-export function mulberry32(a) {
+function mulberry32(a) {
   return function () {
     let t = (a += 0x6d2b79f5);
     t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -338,13 +338,5 @@ export function loadGame() {
     return true;
   } catch {
     return false;
-  }
-}
-
-export function clearSave() {
-  try {
-    window.localStorage.removeItem(SAVE_KEY);
-  } catch {
-    // Ignore storage restriction errors
   }
 }
