@@ -27,6 +27,59 @@ export function configureCombat(callbacks) {
   Object.assign(hooks, callbacks);
 }
 
+// Success line and stat change for one Pantheon effect. Keys match PANTHEON[].effect.
+// ward keeps Vespera's existing line. shield is the same +5 shield and 3 damage that
+// branch already applied; the line is a mechanical label. counter applies nothing.
+const PATRON_MIRACLES = {
+  bleed: {
+    text: "Sanguine Talon deals 4 DMG + Bleed!",
+    apply(encounter) {
+      encounter.hp = Math.max(0, encounter.hp - 4);
+      encounter.bleedTurns = 2;
+    }
+  },
+  stun: {
+    text: "Blinding truth deals 3 DMG + Stun!",
+    apply(encounter) {
+      encounter.hp = Math.max(0, encounter.hp - 3);
+      encounter.stunned = true;
+    }
+  },
+  heal: {
+    text: "Pyre-chant heals +5 HP and deals 2 DMG!",
+    apply(encounter, player) {
+      player.hp = Math.min(player.maxHp, player.hp + 5);
+      encounter.hp = Math.max(0, encounter.hp - 2);
+    }
+  },
+  ward: {
+    text: "Spectral ward grants +5 Shield and deals 3 DMG!",
+    apply(encounter, player) {
+      player.shield += 5;
+      encounter.hp = Math.max(0, encounter.hp - 3);
+    }
+  },
+  shield: {
+    text: "Shield +5 and 3 DMG.",
+    apply(encounter, player) {
+      player.shield += 5;
+      encounter.hp = Math.max(0, encounter.hp - 3);
+    }
+  },
+  counter: {
+    text: "Counter.",
+    apply() {}
+  }
+};
+
+// Applies one patron miracle and returns its log line. Unknown effects change nothing.
+export function applyPatronMiracle(effect, encounter, player) {
+  const miracle = PATRON_MIRACLES[effect];
+  if (!miracle) return "";
+  miracle.apply(encounter, player);
+  return miracle.text;
+}
+
 // ============================================================================
 // 1. Physical Falling ASCII d20 Dice Engine
 // ============================================================================
@@ -320,25 +373,8 @@ export function handleCombatAction(action) {
       state.brandLevel = Math.min(10, state.brandLevel + 1);
       if (total >= 12) {
         state.combatPulse = 1.0;
-        let log = `<strong>${god.skill} (${total} vs DC 12):</strong> `;
-        if (god.effect === "bleed") {
-          state.encounter.hp = Math.max(0, state.encounter.hp - 4);
-          state.encounter.bleedTurns = 2;
-          log += "Sanguine Talon deals 4 DMG + Bleed!";
-        } else if (god.effect === "stun") {
-          state.encounter.hp = Math.max(0, state.encounter.hp - 3);
-          state.encounter.stunned = true;
-          log += "Blinding truth deals 3 DMG + Stun!";
-        } else if (god.effect === "heal") {
-          state.hp = Math.min(state.maxHp, state.hp + 5);
-          state.encounter.hp = Math.max(0, state.encounter.hp - 2);
-          log += "Pyre-chant heals +5 HP and deals 2 DMG!";
-        } else {
-          state.shield += 5;
-          state.encounter.hp = Math.max(0, state.encounter.hp - 3);
-          log += "Spectral ward grants +5 Shield and deals 3 DMG!";
-        }
-        resolveEnemyTurn(log);
+        const detail = applyPatronMiracle(god.effect, state.encounter, state);
+        resolveEnemyTurn(`<strong>${god.skill} (${total} vs DC 12):</strong> ${detail}`);
       } else {
         resolveEnemyTurn(`<strong>${god.skill} (${total} vs DC 12):</strong> Your Patron remains silent.`);
       }

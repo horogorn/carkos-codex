@@ -1,6 +1,6 @@
 # THE CARKOS CODEX — Project Manual
 
-Last updated: 2026-12-07
+Last updated: 2026-12-09
 Project version: v9.2 Modular Build
 
 This manual describes the current codebase and the rules for changing it. It is part of the project and MUST be updated for every project edit, including code, HTML, CSS, assets, dependencies, commands, and documentation.
@@ -224,6 +224,10 @@ Exports `drawItemPlate(ctx, artId, t, godRgb)` and handles censer, shard, moss, 
 
 Exports `drawVesselClassBody(ctx, clsKey, palette, t, wpnTier)` and handles penitent, fendiver, flagellant, scavenger, cantor, and rootwalker.
 
+### `scripts/check-miracle-gods.mjs`
+
+Node check for patron miracle lines. It imports `PANTHEON` and `applyPatronMiracle`. The browser does not load it. Run `node scripts/check-miracle-gods.mjs`.
+
 ## 4. Dependency Graph
 
 Keep the module graph explicit and one-directional where specified:
@@ -395,6 +399,17 @@ Combat state is stored in `state.encounter` and contains the template fields plu
 
 The player combat choices are strike, patron miracle, parley, and guard.
 
+A successful patron miracle (`enc-miracle`, total at least 12) calls `applyPatronMiracle(effect, encounter, player)` in `src/combat.js`. The effect key is `PANTHEON[].effect`. Each key has its own log line. There is no shared fallback.
+
+- `bleed` (Vael-Mora): 4 damage and `bleedTurns = 2`. Line: "Sanguine Talon deals 4 DMG + Bleed!"
+- `stun` (Aurelion): 3 damage and `stunned`. Line: "Blinding truth deals 3 DMG + Stun!"
+- `heal` (Ignis-Sol): +5 HP, capped at max HP, and 2 damage. Line: "Pyre-chant heals +5 HP and deals 2 DMG!"
+- `ward` (Vespera): +5 shield and 3 damage. Line: "Spectral ward grants +5 Shield and deals 3 DMG!"
+- `shield` (Arbor-Kahn): the same +5 shield and 3 damage that branch already applied. Line: "Shield +5 and 3 DMG." That string is a mechanical placeholder.
+- `counter` (Veneratus): no HP, shield, bleed, or stun change. Line: "Counter." The counter mechanic is not implemented. That string is a mechanical placeholder.
+
+An effect key that is not in that table changes nothing and returns `""`. `scripts/check-miracle-gods.mjs` imports `PANTHEON` and `applyPatronMiracle` and checks every god key. Run it with `node scripts/check-miracle-gods.mjs`.
+
 Checks use a d20 plus computed stat/darkness modifiers. Dark rooms apply `-3` when `state.torchTurns === 0`.
 
 The physical dice are transient objects in `fallingDice`. Their settlement callback executes the combat result. Preserve callback sequencing and `state.diceRolling` guards when changing combat flow.
@@ -526,6 +541,11 @@ Before completing a change:
 Because the project has no build configuration in the current repository, syntax verification is the default minimum. Browser testing should be done through a local HTTP server.
 
 ## 16. Change Log
+
+### 2026-12-09 — Patron miracle lines
+
+- `applyPatronMiracle` in `src/combat.js` gives each `PANTHEON` effect its own success line. Arbor-Kahn (`shield`) still grants +5 shield and deals 3 damage, with the placeholder line "Shield +5 and 3 DMG." Veneratus (`counter`) no longer receives Vespera's ward; the line is "Counter." and the mechanic is still unbuilt. Vespera's ward line is unchanged.
+- `scripts/check-miracle-gods.mjs` checks every god key under Node.
 
 ### 2026-12-07 — Art-director fixes for the 2.5D compositor
 
