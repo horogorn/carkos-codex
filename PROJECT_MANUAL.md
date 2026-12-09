@@ -1,6 +1,6 @@
 # THE CARKOS CODEX — Project Manual
 
-Last updated: 2026-12-07
+Last updated: 2026-12-09
 Project version: v9.2 Modular Build
 
 This manual describes the current codebase and the rules for changing it. It is part of the project and MUST be updated for every project edit, including code, HTML, CSS, assets, dependencies, commands, and documentation.
@@ -142,6 +142,8 @@ The application owner. It:
 - Checks for and restores saved games.
 
 The ASCII pipeline uses `COLS`, `ROWS`, `CELL_W`, `CELL_H`, and the ramp presets in `src/typography.js`. The compositor imports `HOTSPOT_LUM` from that module and does not redefine the ramp, Sobel threshold, Bayer matrix, or cell size. The display canvas is separate from the low-resolution buffer and WebGL readback canvas. The first frame waits on `document.fonts.ready` and an explicit bold Cousine load, raced against a 2 second cap, before `renderPixelsToAscii` runs.
+
+`renderPixelsToAscii` keeps one luminance buffer for the main grid, one for the 56×62 portrait, and one scratch buffer for other sizes. Bayer offsets are the same float64 values as `(BAYER4 / 16 - 0.5) * 0.14`. Glyph colors are cached `rgb()` strings. The second time a canvas sees the same source pixels, edge toggle, ramp, flip, transparency, and cell size, that glyph image is stored. Later identical frames blit it instead of running Sobel, Bayer, and `fillText`. A source that changes every frame does not store a plate. The stored image is the glyph plate only. Overlay strokes are drawn after the blit, as they were after a full redraw. `?bench=1` accumulates `performance.now()` around `renderPixelsToAscii` on `window.__asciiMs` and `window.__asciiN`.
 
 `?shot=` is a still-frame hook for acceptance captures. It freezes `state.time` and `state.combatPulse`, then opens camp, fen, town, an encounter (`enc0` exile, `enc1` leviathan, `enc2` pit-beast, `enc0hit` with the hit flash held), or a one-room dungeon (`dung`, `dungboss`, `dungfrog`). `cls`, `god`, `phase` (`0` dawn through `3` witching hour), `orient=vert`, `tier=2`, and `t` select the still. It does not write the save.
 
@@ -526,6 +528,10 @@ Before completing a change:
 Because the project has no build configuration in the current repository, syntax verification is the default minimum. Browser testing should be done through a local HTTP server.
 
 ## 16. Change Log
+
+### 2026-12-09 — ASCII raster reuse
+
+- `renderPixelsToAscii` reuses luminance buffers and caches glyph color strings. An unchanged source plate is blitted instead of redrawn. Sobel, Bayer, hotspot `█`, and the ramp glyphs are the same formulas. `?shot=` canvas hashes are unchanged.
 
 ### 2026-12-07 — Art-director fixes for the 2.5D compositor
 

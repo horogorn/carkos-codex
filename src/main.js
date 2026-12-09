@@ -114,6 +114,76 @@ const BAYER4 = [
 ];
 
 let lumGrid = new Float32Array(COLS * ROWS);
+let portraitLum = new Float32Array(56 * 62);
+let scratchLum = null;
+
+// (BAYER4[y][x] / 16 - 0.5) * 0.14, stored as float64 so the dither matches.
+const BAYER_BIAS = Array.from({ length: 16 }, (_, i) => {
+  const by = i >> 2;
+  const bx = i & 3;
+  return (BAYER4[by][bx] / 16 - 0.5) * 0.14;
+});
+
+const fontBySize = new Map();
+const rgbStyle = new Map();
+const asciiHold = new WeakMap();
+
+function cachedCanvasFont(sizePx) {
+  let font = fontBySize.get(sizePx);
+  if (!font) {
+    font = canvasFont(sizePx);
+    fontBySize.set(sizePx, font);
+  }
+  return font;
+}
+
+function cachedRgb(r, g, b) {
+  const key = (r << 16) | (g << 8) | b;
+  let style = rgbStyle.get(key);
+  if (style === undefined) {
+    style = `rgb(${r}, ${g}, ${b})`;
+    rgbStyle.set(key, style);
+  }
+  return style;
+}
+
+function luminanceGrid(srcW, srcH) {
+  if (srcW === COLS && srcH === ROWS) return lumGrid;
+  if (srcW === 56 && srcH === 62) return portraitLum;
+  const n = srcW * srcH;
+  if (!scratchLum || scratchLum.length !== n) scratchLum = new Float32Array(n);
+  return scratchLum;
+}
+
+function holdSlot(dstCtx) {
+  let slot = asciiHold.get(dstCtx);
+  if (!slot) {
+    slot = {
+      plate: document.createElement("canvas"),
+      pixels: null,
+      edges: false,
+      ramp: -1,
+      flipY: false,
+      transparent: false,
+      srcW: 0,
+      srcH: 0,
+      cellW: 0,
+      cellH: 0,
+      blocks: 0
+    };
+    slot.pctx = slot.plate.getContext("2d");
+    asciiHold.set(dstCtx, slot);
+  }
+  return slot;
+}
+
+function sourceMatches(stored, pixels) {
+  if (!stored || stored.length !== pixels.length) return false;
+  for (let i = 0; i < pixels.length; i++) {
+    if (stored[i] !== pixels[i]) return false;
+  }
+  return true;
+}
 
 const DEFAULT_RAMP_INDEX = Math.max(0, RAMP_PRESETS.findIndex((preset) => preset.id === DEFAULT_RAMP_ID));
 
@@ -154,7 +224,36 @@ function configureDimensions() {
 }
 
 function renderPixelsToAscii(pixels, srcW, srcH, flipY, dstCtx, cellW, cellH, transparentBg = false) {
-  const localLum = srcW === COLS && srcH === ROWS ? lumGrid : new Float32Array(srcW * srcH);
+  const t0 = benchAscii ? performance.now() : 0;
+  try {
+  const slot = holdSlot(dstCtx);
+  const sameSettings =
+    state.edgesEnabled === slot.edges &&
+    rampIndex === slot.ramp &&
+    flipY === slot.flipY &&
+    transparentBg === slot.transparent &&
+    srcW === slot.srcW &&
+    srcH === slot.srcH &&
+    cellW === slot.cellW &&
+    cellH === slot.cellH;
+  const sameSource = sourceMatches(slot.pixels, pixels);
+
+  if (
+    sameSettings &&
+    sameSource &&
+    slot.plate.width === dstCtx.canvas.width &&
+    slot.plate.height === dstCtx.canvas.height
+  ) {
+    dstCtx.save();
+    dstCtx.imageSmoothingEnabled = false;
+    dstCtx.drawImage(slot.plate, 0, 0);
+    dstCtx.restore();
+    if (shotStill && dstCtx === mCtx) window.__carkosBlocks = slot.blocks;
+    return;
+  }
+
+
+  const localLum = luminanceGrid(srcW, srcH);
 
   for (let y = 0; y < srcH; y++) {
     const sy = flipY ? srcH - 1 - y : y;
@@ -172,9 +271,11 @@ function renderPixelsToAscii(pixels, srcW, srcH, flipY, dstCtx, cellW, cellH, tr
     dstCtx.fillRect(0, 0, srcW * cellW, srcH * cellH);
   }
 
-  dstCtx.font = canvasFont(cellH);
+  dstCtx.font = cachedCanvasFont(cellH);
   dstCtx.textBaseline = "top";
+  const ramp = activeRamp();
   let blockCount = 0;
+  let lastStyle = "";
 
   for (let y = 0; y < srcH; y++) {
     const sy = flipY ? srcH - 1 - y : y;
@@ -210,12 +311,11 @@ function renderPixelsToAscii(pixels, srcW, srcH, flipY, dstCtx, cellW, cellH, tr
       }
 
       if (!isEdge) {
-        const ramp = activeRamp();
         if (ramp.hotspot && lum >= HOTSPOT_LUM) {
           ch = "█";
           blockCount += 1;
         } else {
-          const dLum = Math.max(0, Math.min(1, lum + (BAYER4[y & 3][x & 3] / 16 - 0.5) * 0.14));
+          const dLum = Math.max(0, Math.min(1, lum + BAYER_BIAS[((y & 3) << 2) | (x & 3)]));
           ch = ramp.glyphs[Math.min(ramp.glyphs.length - 1, Math.floor(dLum * ramp.glyphs.length))];
         }
       }
@@ -227,11 +327,49 @@ function renderPixelsToAscii(pixels, srcW, srcH, flipY, dstCtx, cellW, cellH, tr
       const pb = pixels[pi + 2];
       const maxC = Math.max(pr, pg, pb, 1);
       const sc = Math.min(255, (90 + lum * 165) * (isEdge ? 1.22 : 1.0)) / maxC;
-      dstCtx.fillStyle = `rgb(${Math.min(255, Math.floor(pr * sc))}, ${Math.min(255, Math.floor(pg * sc))}, ${Math.min(255, Math.floor(pb * sc))})`;
+      const rr = Math.min(255, Math.floor(pr * sc));
+      const gg = Math.min(255, Math.floor(pg * sc));
+      const bb = Math.min(255, Math.floor(pb * sc));
+      const style = cachedRgb(rr, gg, bb);
+      if (style !== lastStyle) {
+        dstCtx.fillStyle = style;
+        lastStyle = style;
+      }
       dstCtx.fillText(ch, x * cellW, y * cellH);
     }
   }
+
+  if (!slot.pixels || slot.pixels.length !== pixels.length) slot.pixels = new Uint8Array(pixels.length);
+  slot.pixels.set(pixels);
+  slot.edges = state.edgesEnabled;
+  slot.ramp = rampIndex;
+  slot.flipY = flipY;
+  slot.transparent = transparentBg;
+  slot.srcW = srcW;
+  slot.srcH = srcH;
+  slot.cellW = cellW;
+  slot.cellH = cellH;
+  slot.blocks = blockCount;
+  // Copy the plate only on the second identical frame. A moving picture never
+  // pays for that copy; the next still frame can blit instead of redrawing.
+  if (sameSettings && sameSource) {
+    if (slot.plate.width !== dstCtx.canvas.width || slot.plate.height !== dstCtx.canvas.height) {
+      slot.plate.width = dstCtx.canvas.width;
+      slot.plate.height = dstCtx.canvas.height;
+    }
+    slot.pctx.drawImage(dstCtx.canvas, 0, 0);
+  } else if (slot.plate.width !== 0) {
+    slot.plate.width = 0;
+    slot.plate.height = 0;
+  }
+
   if (shotStill && dstCtx === mCtx) window.__carkosBlocks = blockCount;
+  } finally {
+    if (benchAscii) {
+      window.__asciiMs = (window.__asciiMs || 0) + (performance.now() - t0);
+      window.__asciiN = (window.__asciiN || 0) + 1;
+    }
+  }
 }
 
 function renderWebGL3D(envCode, propType, propState) {
@@ -391,6 +529,7 @@ function drawCanvasOverlays() {
 // ============================================================================
 
 let shotStill = false;
+const benchAscii = new URLSearchParams(location.search).get("bench") === "1";
 
 function loop() {
   if (!shotStill) {
