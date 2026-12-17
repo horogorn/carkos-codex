@@ -146,7 +146,7 @@ Browser verification:
 
 ### Open, awaiting owner review
 
-Each branch is based on current `main` (`11c384e`) and is not behind it. None is merged.
+Each branch is based on current `main` (`11c384e`) and is not behind it. None is merged. This handoff is `#9` (`docs/handoff`), also unmerged.
 
 - `#5` ([`cursor/combat-miracle-text-ed15`](https://github.com/horogorn/carkos-codex/pull/5)) — Patron miracle success lines keyed on `PANTHEON[].effect`. Flagged placeholders for owner copy: `"Shield +5 and 3 DMG."` (Arbor-Kahn / Earthen Palisade) and `"Counter."` (Veneratus / Aegis of the Crown; counter mechanic unbuilt). Adds `scripts/check-miracle-gods.mjs`. Touches `src/combat.js`, `PROJECT_MANUAL.md`.
 - `#6` ([`cursor/bug-audit-ed15`](https://github.com/horogorn/carkos-codex/pull/6)) — Blocks `openWorldMap` mid-roll, hardens `loadGame` against corrupt and partial saves, fixes the `grantXP` loop when `nextXp === 0`. Adds `scripts/check-save-load.mjs`. Lists "Found, not fixed" items that need owner decisions or copy. Touches `src/main.js`, `src/state.js`, `src/dungeon.js`, `src/combat.js`, `PROJECT_MANUAL.md`.
@@ -227,4 +227,4 @@ Do not invent shipped lore, captions, or art direction. Do not merge to `main`.
 
 | Date | Author/Tool | Branch/PR or Patch | Summary | Verification | Next Step |
 | --- | --- | --- | --- | --- | --- |
-| 2026-12-17 | Docs handoff | `docs/handoff` | Created `HANDOFF.md` and `README.md`. Pointed `AGENTS.md` at this file and added the human-authorship firewall and the rule against merging to `main`, force-pushing, or deleting branches without the owner's approval. Dated the `PROJECT_MANUAL.md` change log. | `node --check` on every `src/*.js` and `src/assets/*.js`. Diff limited to `HANDOFF.md`, `AGENTS.md`, `README.md`, and `PROJECT_MANUAL.md`. Relative links resolve. Privacy scan of the diff. | Owner review of this pull request. Open pull requests `#5`–`#8` still await owner decisions. |
+| 2026-12-17 | Docs handoff | `docs/handoff` (`#9`) | Created `HANDOFF.md` and `README.md`. Pointed `AGENTS.md` at this file and added the human-authorship firewall and the rule against merging to `main`, force-pushing, or deleting branches without the owner's approval. Dated the `PROJECT_MANUAL.md` change log. | `node --check` on every `src/*.js` and `src/assets/*.js`. Diff limited to `HANDOFF.md`, `AGENTS.md`, `README.md`, and `PROJECT_MANUAL.md`. Relative links resolve. Privacy scan of the diff. | Owner review of `#9`. Open pull requests `#5`–`#8` still await owner decisions. |
