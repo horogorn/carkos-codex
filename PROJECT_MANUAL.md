@@ -1,6 +1,6 @@
 # THE CARKOS CODEX — Project Manual
 
-Last updated: 2026-12-07
+Last updated: 2026-12-17
 Project version: v9.2 Modular Build
 
 This manual describes the current codebase and the rules for changing it. It is part of the project and MUST be updated for every project edit, including code, HTML, CSS, assets, dependencies, commands, and documentation.
@@ -35,6 +35,9 @@ THE CARKOS CODEX is a browser-only ES module game using:
 - `src/assets/*.js` for extracted NPC, monster, item, and vessel drawings. No compositor edits land in these files.
 - `src/typography.js` for the bundled Cousine canvas stack and the ASCII shade-ramp presets.
 - `fonts/` for the self-hosted Cousine faces and `fonts/OFL.txt`.
+- `AGENTS.md` for repository rules.
+- `HANDOFF.md` for live status, the backlog, and the Google AI Studio exchange protocol.
+- `README.md` for the short entry point.
 
 There is currently no package manifest or build step. Run the project through a local HTTP server so ES modules and canvas/browser APIs are available.
 
@@ -526,6 +529,12 @@ Before completing a change:
 Because the project has no build configuration in the current repository, syntax verification is the default minimum. Browser testing should be done through a local HTTP server.
 
 ## 16. Change Log
+
+### 2026-12-17 — Docs handoff
+
+- Added `HANDOFF.md` (current state on `main` at `11c384e`, open PRs `#5`–`#8`, prioritized backlog, and the Google AI Studio ↔ engineering-team exchange protocol) and `README.md`.
+- `AGENTS.md` now points at `HANDOFF.md` and records the human-authorship firewall and the rule against merging to `main`, force-pushing, or deleting branches without the owner's approval.
+- No `.js`, `.html`, `.css`, or font files were changed. Save key `carkos_codex_save_v9` is unchanged.
 
 ### 2026-12-07 — Art-director fixes for the 2.5D compositor
 
